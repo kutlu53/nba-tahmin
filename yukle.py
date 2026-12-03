@@ -7,7 +7,7 @@ import logging
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -263,16 +263,29 @@ def tempo_karsilastir(conn):
     return en_buyuk
 
 
+def takip_eksik_gunler(conn, tarihten=None, bugun=None):
+    """Takip verisi eksik maç günleri (takip_verisini_yukle'nin çekmeyi deneyeceği günler).
+
+    Eksik gün: oynanmış ve hiçbir maçında takip satırı olmayan gün; ayrıca son config.TAKIP_YARIM_GUN gün içinde,
+    maçlarından en az birinde hiç takip satırı olmayan gün. Kaynak bir günün maçlarını ayrı ayrı yayımlayabiliyor
+    (28 Kasım 2026: ilk çekimde 5 maçın 2'si geldi); yalnızca güne bakılınca o gün tamam sayılıp kalan maçlar bir
+    daha istenmiyordu. Süre sınırı, verisi hiç yayımlanmayan bir maçın günü sonsuza dek yeniden denenmesin diyedir.
+    """
+    sinir = (date.fromisoformat(bugun or veritabani.abd_bugun()) - timedelta(days=config.TAKIP_YARIM_GUN)).isoformat()
+    return [s[0] for s in conn.execute("""
+        SELECT DISTINCT m.tarih FROM maclar m JOIN oyuncu_mac om USING (mac_id)
+        WHERE m.durum = 'oynandi' AND m.tarih >= ? AND om.dakika > 0
+          AND NOT EXISTS (SELECT 1 FROM takip_mac t WHERE t.mac_id = m.mac_id)
+          AND (m.tarih >= ? OR NOT EXISTS (SELECT 1 FROM takip_mac t JOIN maclar m2 USING (mac_id) WHERE m2.tarih = m.tarih))
+        ORDER BY m.tarih""", (tarihten or config.SEZON_BASLANGIC, sinir))]
+
+
 def takip_verisini_yukle(conn, tarihten=None):
-    """Takip verisi henüz yazılmamış maç günleri için olası asist, ribaund fırsatı ve top dokunuşunu çeker.
+    """Takip verisi eksik maç günleri (takip_eksik_gunler) için olası asist, ribaund fırsatı ve top dokunuşunu çeker.
 
     Bir gün alınamazsa atlanır ve sayılır; sonraki çalıştırmada yeniden denenir. Döndürür: özet sözlüğü.
     """
-    gunler = [s[0] for s in conn.execute("""
-        SELECT DISTINCT m.tarih FROM maclar m JOIN oyuncu_mac om USING (mac_id)
-        WHERE m.durum = 'oynandi' AND m.tarih >= ? AND om.dakika > 0
-          AND NOT EXISTS (SELECT 1 FROM takip_mac t JOIN maclar m2 USING (mac_id) WHERE m2.tarih = m.tarih)
-        ORDER BY m.tarih""", (tarihten or config.SEZON_BASLANGIC,))]
+    gunler = takip_eksik_gunler(conn, tarihten)
     alinan, alinamayan, yazilan = 0, [], 0
     for sira, gun in enumerate(gunler, 1):
         try:

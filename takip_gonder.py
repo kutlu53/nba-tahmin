@@ -6,8 +6,9 @@ GitHub'ın makineleri takip verisini (olası asist, ribaund fırsatı) kendileri
 vermiyor. Bu betik o veriyi bilgisayardan depoya taşır; depoya gelen dosyaları oradaki akış veritabanına işler.
 
 Sık aralıklarla (config.TAKIP_GONDER_ARALIK_DK) çalıştırılmak içindir: yapılacak iş yoksa hiçbir kaynağa gitmeden
-ve kayıt bırakmadan bir saniyede çıkar. Yapılacak iş: takip verisi eksik bir maç günü, dosyası henüz depoda
-olmayan bir gün ya da gönderilememiş bir işleme. Böylece veri yayımlanır yayımlanmaz ve bilgisayar stats.nba.com'a
+ve kayıt bırakmadan bir saniyede çıkar. Yapılacak iş: takip verisi eksik bir maç günü (yarım kalan gün dahil:
+yukle.takip_eksik_gunler), dosyası henüz depoda olmayan ya da depodakinden farklı bir gün, ya da gönderilememiş
+bir işleme. Böylece veri yayımlanır yayımlanmaz ve bilgisayar stats.nba.com'a
 ulaşabildiği ilk anda (bazı ağlar bu bağlantıya izin vermiyor) gönderilir.
 
 1. takip          Veritabanında takip verisi eksik maç günlerini stats.nba.com'dan çeker (sabah akışındaki adımın
@@ -48,12 +49,20 @@ def git(depo, *arg):
 
 
 def eksik_gunler(conn):
-    """Oynanmış ama takip verisi henüz yazılmamış maç günleri (yukle.takip_verisini_yukle'nin çekmeyi deneyeceği günler)."""
-    return [s[0] for s in conn.execute("""
-        SELECT DISTINCT m.tarih FROM maclar m JOIN oyuncu_mac om USING (mac_id)
-        WHERE m.durum = 'oynandi' AND m.tarih >= ? AND om.dakika > 0
-          AND NOT EXISTS (SELECT 1 FROM takip_mac t JOIN maclar m2 USING (mac_id) WHERE m2.tarih = m.tarih)
-        ORDER BY m.tarih""", (config.SEZON_BASLANGIC,))]
+    """Takip verisi eksik maç günleri: yukle.takip_verisini_yukle'nin çekmeyi deneyeceği günlerin aynısı."""
+    return yukle.takip_eksik_gunler(conn)
+
+
+def degisen_dosyalar(depo=None, klasor=None):
+    """Takip klasöründe olup depo kopyasında bulunmayan ya da içeriği farklı olan dosyaların adları. Ağa çıkmaz.
+
+    Yarım kalan bir gün sonradan tamamlanınca dosyası depoda zaten vardır; onu yalnızca içerik karşılaştırması yakalar.
+    """
+    depo, klasor = depo or DEPO, klasor or config.TAKIP_KLASORU
+    duz = lambda yol: yol.read_bytes().replace(b"\r\n", b"\n")          # satır sonu farkı değişiklik sayılmaz
+    ayni = lambda a, b: duz(a) == duz(b)
+    return [yol.name for yol in sorted(klasor.glob("*.json"))
+            if not (depo / "takip_verisi" / yol.name).exists() or not ayni(yol, depo / "takip_verisi" / yol.name)]
 
 
 def gonderilmemis_gunler(conn, depo=None):
@@ -102,7 +111,7 @@ def main():
     try:
         veritabani.sema_kur(conn)
         eksik, gonderilmemis = eksik_gunler(conn), gonderilmemis_gunler(conn)
-        if not eksik and not gonderilmemis and not bekleyen_isleme_var():
+        if not eksik and not gonderilmemis and not degisen_dosyalar() and not bekleyen_isleme_var():
             return 0                    # yapılacak iş yok
         tarih = veritabani.abd_bugun()
         yukle.log_kur(f"takip_gonder_{tarih}")
@@ -118,10 +127,13 @@ def main():
                 log.exception("Adım başarısız: %s", ad)
                 basarisiz.append(ad)
 
+        satir = lambda: conn.execute("SELECT COUNT(*) FROM takip_mac").fetchone()[0]
+        onceki = satir()
         if eksik:
             adim("takip", lambda: yukle.takip_verisini_yukle(conn))
-        if gonderilmemis_gunler(conn) or bekleyen_isleme_var():
+        if satir() != onceki or gonderilmemis_gunler(conn):       # yeni satır: yarım kalan bir günün dosyası da yenilenmeli
             adim("takip_aktar", lambda: takip_aktar.aktar(conn))
+        if degisen_dosyalar() or bekleyen_isleme_var():
             adim("depoya_gonder", depoya_gonder)
         else:
             log.info("Yeni takip verisi alınamadı (henüz yayımlanmamış ya da kaynağa ulaşılamıyor); gönderilecek bir şey yok")

@@ -207,6 +207,7 @@ MAC_ONCESI_SAATI = "20:30"            # mac_oncesi.py: sakatlık, oran, hakem ve
 YAKLASAN_ARALIK_DK = 15               # mac_oncesi.py --yaklasan: bu aralıkla çalışır ...
 MAC_YAKLASAN_DK = 40                  # ... ve bu kadar dakika içinde başlayacak maçları kesin ilk beşle yeniler
 GOREV_UYANDIR = False                 # True: yaklaşan maç görevi bilgisayarı uykudan uyandırır
+TAKIP_YARIM_GUN = 7                   # takip verisi bir günün yalnızca bazı maçlarında varsa gün bu kadar gün boyunca yeniden denenir (kaynak maçları ayrı ayrı yayımlayabiliyor)
 TAKIP_GONDER_ARALIK_DK = 60           # takip_gonder.py: bu aralıkla çalışır; eksik takip verisini çekip GitHub deposuna gönderir (iş yoksa hemen çıkar)
 HAFTALIK_GUN = "Monday"               # haftalik.py: haftalık rapor ve etken katkı testi
 HAFTALIK_SAATI = "11:00"
