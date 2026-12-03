@@ -18,6 +18,11 @@ O gün ayar değiştirilmedi; 8–10 canlı gün birikince yeniden bakılacak.
 25 Kasım 2026: seçimler artık modelin kattığı farka göre sıralanıyor (gerekçe ve ölçümler site_veri.py içinde); yukarıdaki
 sayılar eski sıralamaya (en yüksek olasılık) aittir. Satırlardaki "barem kendiliğinden", model sezon ortalamasına hiçbir
 şey katmasaydı aynı seçimlerin tutma olasılığıdır.
+
+3 Aralık 2026: o günden başlayarak canlı günlerde, bahis sitesinin baremi çekilmişse seçimler gerçek baremle yapılıyor
+(site_veri.site_baremleri). O günlerin satırlarında "barem kendiliğinden" yerine oranların söylediği olasılık vardır ve
+fark, modelin siteye göre farkıdır. Aynı gün yapılan ölçümler (9 canlı gün, gerçek baremle karşılaştırma) site_veri.py
+içindeki açıklamada.
 """
 import math
 import sqlite3
@@ -33,8 +38,11 @@ BANTLAR = ((0.50, 0.58), (0.58, 0.65), (0.65, 0.70), (0.70, 0.75), (0.75, 0.80),
 AZ, COK = 0.85, 1.15          # oynanan / beklenen dakika: altı "az oynadı", üstü "çok oynadı"
 
 
-def adaylar(df, tarih, tur):
+def adaylar(df, tarih, tur, baremler=None):
     """O günün bütün adayları (taraf olasılığı >= 0,5). Süzmeler site_veri.ust_alt_secimleri ile aynı.
+
+    baremler (site_veri.site_baremleri) boş değilse çizgi bahis sitesinin baremidir, yalnızca baremi olanlar adaydır ve
+    'p0' oranların söylediği olasılıktır.
 
     Geriye dönük günde yalnızca oynayanlar adaydır. Canlı günde oynamayan oyuncu da adaydır (sayfada o gün seçilmiş
     olabilir); onun 'tuttu' değeri None kalır ve sayımlara girmez.
@@ -54,15 +62,18 @@ def adaylar(df, tarih, tur):
             sezon = sum(so.loc[kimlik, p] for p in config.BIRLESIK.get(ist, (ist,)))
             if pd.isna(sezon) or pd.isna(u.loc[kimlik, ist]) or g.loc[kimlik, ist] < sv.UA_MIN_GUVEN:
                 continue
-            cizgi = math.floor(sezon) + 0.5
+            site = baremler.get((b["mac_id"], kimlik, ist)) if baremler else None
+            if baremler and site is None:
+                continue
+            cizgi = site["cizgi"] if site else math.floor(sezon) + 0.5
             if cizgi < en_kucuk:
                 continue
             tahmin = float(t.loc[kimlik, ist])
             sapma = (float(u.loc[kimlik, ist]) - tahmin) / config.ARALIK_Z
             p = ust_alt.ust_olasiligi(tahmin, sapma, cizgi)
-            p0 = sv.barem_olasiligi(sezon, tahmin, sapma, cizgi)
+            p0 = (1 / site["ust"]) / (1 / site["ust"] + 1 / site["alt"]) if site else sv.barem_olasiligi(sezon, tahmin, sapma, cizgi)
             taraf, olasilik, olasilik0 = ("ust", p, p0) if p >= 0.5 else ("alt", 1 - p, 1 - p0)
-            oynadi = not pd.isna(gr.loc[kimlik, ist])
+            oynadi = not pd.isna(gr.loc[kimlik, ist]) and float(gr.loc[kimlik, ist]) != cizgi      # bareme eşit sonuç (iade) sayılmaz
             gercek = float(gr.loc[kimlik, ist]) if oynadi else None
             cikti.append({"tarih": tarih, "tur": tur, "kimlik": int(kimlik), "oyuncu": b["isim"], "mac_id": b["mac_id"], "ist": ist, "cizgi": cizgi,
                           "taraf": taraf, "p": olasilik, "p0": olasilik0, "fark": olasilik - olasilik0, "tahmin": tahmin, "sezon": float(sezon), "guven": float(g.loc[kimlik, ist]),
@@ -75,7 +86,7 @@ def sec(gunluk, esik=None, adet=None):
     """Sayfadaki seçim: taraf başına en çok 'adet' oyuncu, olasılık eşiğin üstünde. esik: {'ust': x, 'alt': y}
 
     Sıralama o günün kuralıyladır (site_veri.fark_sirasi_mi): modelin kattığı fark ya da, 25 Kasım 2026'dan önceki canlı
-    günlerde, en yüksek olasılık. Döndürülen liste yalnızca sonuçlanmış seçimleri içerir (seçilip de oynamayan oyuncu
+    günlerde, en yüksek olasılık. Gerçek baremli günlerde adaylar zaten o baremle gelir ve fark siteye göredir. Döndürülen liste yalnızca sonuçlanmış seçimleri içerir (seçilip de oynamayan oyuncu
     yer tutar ama sayılmaz).
     """
     esik = esik or {"ust": sv.UA_MIN_OLASILIK, "alt": sv.UA_MIN_OLASILIK}
@@ -128,7 +139,7 @@ def veriyi_topla(conn):
     dakika = {(s["oyuncu_id"], s["mac_id"]): s["dakika"] for s in conn.execute("SELECT oyuncu_id, mac_id, dakika FROM oyuncu_mac")}
     gun_adaylari = {}
     for tarih in tarihler:
-        gun_adaylari[tarih] = adaylar(sv._tahminler(conn, tarih, gunler[tarih]), tarih, gunler[tarih])
+        gun_adaylari[tarih] = adaylar(sv._tahminler(conn, tarih, gunler[tarih]), tarih, gunler[tarih], sv.site_baremleri(conn, tarih, gunler[tarih]))
         for a in gun_adaylari[tarih]:
             a["odk"] = dakika.get((a["kimlik"], a["mac_id"]))
     return tarihler, gun_adaylari

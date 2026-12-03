@@ -438,7 +438,7 @@ def oyuncu_baremlerini_yukle(conn, tarih=None, yeniden=False):
     """Günün henüz başlamamış maçlarında bahis sitesinin oyuncu baremlerini (ESPN üzerinden) oyuncu_barem tablosuna yazar.
 
     Günde bir kez, akşam çalıştırmasında çekilir: baremi daha önce yazılmış maç yeniden çekilmez (yeniden=True ise çekilir).
-    Veri şimdilik yalnızca biriktirilir; tahminlerde ve günün seçimlerinde kullanılmaz.
+    Tahminlerde kullanılmaz; sayfadaki günün üst / alt seçimleri bu baremlerle yapılır (site_veri.site_baremleri).
     Döndürür: (baremi yazılan maç, yazılan satır, oyuncular tablosunda bulunamayan oyuncu sayısı)
     """
     tarih = tarih or veritabani.abd_bugun()

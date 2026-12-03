@@ -122,7 +122,7 @@ footer a { color: inherit; }
     </section>
     <section>
       <h2>Günün üst / alt seçimleri</h2>
-      <p class="lead" id="ua-not">Modelin, oyuncunun sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (güven en az %58). Çizgi olarak oyuncunun sezon maç ortalaması alınır (buçukluya yuvarlanmış); bahis sitelerinin çizgisi elimizde yoktur.</p>
+      <p class="lead" id="ua-not">Modelin, oyuncunun sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (güven en az %58). Bahis sitesinin bugünkü baremleri henüz alınmadı (akşam çalıştırmasında alınır); o zamana kadar çizgi olarak oyuncunun sezon maç ortalaması kullanılır (buçukluya yuvarlanmış).</p>
       <div class="picks" id="ua-picks"><div class="empty">Günün üst ve alt seçimleri burada listelenecek.</div></div>
     </section>
   </div>
@@ -151,7 +151,7 @@ footer a { color: inherit; }
     </section>
     <section>
       <h2>Geçmiş günler</h2>
-      <p class="lead">Her gün için, o gün Bugün sekmesinde yer alan üst / alt seçimleri ve maçlar bittikten sonraki sonuçları: gerçekleşen değer ve seçimin tutup tutmadığı. Oyuncu maçta oynamadıysa seçim sayılmaz. “Geriye dönük” günler, sistem kurulmadan önceki maçlar için yalnızca o günden önceki veriyle sonradan üretilmiş seçimlerdir.</p>
+      <p class="lead">Her gün için, o gün Bugün sekmesinde yer alan üst / alt seçimleri ve maçlar bittikten sonraki sonuçları: gerçekleşen değer ve seçimin tutup tutmadığı. Oyuncu maçta oynamadıysa seçim sayılmaz. 3 Aralık'tan başlayarak seçimler bahis sitesinin baremiyle yapılır; kartta oran yazıyorsa barem sitenindir, yazmıyorsa oyuncunun sezon ortalamasıdır. “Geriye dönük” günler, sistem kurulmadan önceki maçlar için yalnızca o günden önceki veriyle sonradan üretilmiş seçimlerdir.</p>
       <div id="days" style="display:flex;flex-direction:column;gap:8px"><div class="empty">Geçmiş günler burada listelenecek.</div></div>
     </section>
   </div>
@@ -283,7 +283,7 @@ $("ua-cizgi").addEventListener("keydown", e => { if (e.key === "Enter") hesapla(
 $("ua-oyuncu").addEventListener("keydown", e => { if (e.key === "Enter") hesapla(true); });
 $("ua-kontrol").addEventListener("click", () => hesapla(true));
 
-/* Günün üst / alt seçimleri: çizgi (sezon ortalaması), taraf ve modelin olasılığı */
+/* Günün üst / alt seçimleri: çizgi (bahis sitesinin baremi; yoksa sezon ortalaması), taraf ve modelin olasılığı */
 const UA_AD = { sayi: "Sayı", ribaund: "Ribaund", asist: "Asist", ucluk: "Üçlük", "sayi+ribaund+asist": "S + R + A" };
 function uaCard(p) {
   const ust = p.taraf === "ust", c = el("div", "pick");
@@ -291,11 +291,11 @@ function uaCard(p) {
   const v = el("div", "val"); v.append(el("span", "num", "%" + p.olasilik), el("small", null, "güven")); c.append(v);
   c.append(el("div", "sub", (p.takim || "") + " · " + p.mac));
   const ad = UA_AD[p.ist] || p.ist, call = el("div", "call");
-  call.append(el("span", "chip" + (ust ? " hot" : ""), ust ? "ÜST" : "ALT"), el("span", null, fmt(p.cizgi) + " " + (p.ist.includes("+") ? ad : ad.toLocaleLowerCase("tr")))); c.append(call);
+  call.append(el("span", "chip" + (ust ? " hot" : ""), ust ? "ÜST" : "ALT"), el("span", null, fmt(p.cizgi) + " " + (p.ist.includes("+") ? ad : ad.toLocaleLowerCase("tr")) + (p.oran ? " · oran " + fmt(p.oran, 2) : ""))); c.append(call);
   const sp = el("div", "split"), bar = el("i"); sp.style.gridColumn = "1 / -1"; bar.style.width = p.olasilik + "%"; sp.append(bar); c.append(sp);
   const f = el("div", "foot");
   if ("tuttu" in p) {      /* geçmiş gün: sonuç */
-    const [cls, yazi] = p.tuttu === 1 ? ["good", "tuttu"] : p.tuttu === 0 ? ["bad", "tutmadı"] : p.bitti ? ["", "oynamadı, sayılmaz"] : ["hot", "sonuç bekleniyor"];
+    const [cls, yazi] = p.tuttu === 1 ? ["good", "tuttu"] : p.tuttu === 0 ? ["bad", "tutmadı"] : p.itme ? ["", "bareme eşit, iade"] : p.bitti ? ["", "oynamadı, sayılmaz"] : ["hot", "sonuç bekleniyor"];
     f.append(el("span", null, "Model tahmini " + fmt(p.tahmin) + (p.gercek != null ? " · gerçekleşen " + fmt(p.gercek, 0) : "")), el("span", "chip " + cls, yazi));
   } else {
     const olcu = p.gecmis_oran ?? p.olasilik, derece = olcu >= 70 ? "yüksek" : olcu >= 60 ? "orta" : "düşük";
@@ -305,15 +305,21 @@ function uaCard(p) {
   c.append(f);
   return c;
 }
+let UA_BAREM = null;      /* bugünün seçimleri bahis sitesinin baremiyle yapıldıysa: { zaman, adet, saglayici } */
 function uaNot(o) {
-  const g = o.ust_alt_gecmis; UA_GECMIS = g || null; if (!g || !(g.ust[0] + g.alt[0])) return;
-  const pay = x => x[0] ? x[1] + " / " + x[0] + " (%" + fmt(100 * x[1] / x[0], 0) + ")" : "–";
-  $("ua-not").textContent = "Modelin, oyuncunun sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (güven en az %58). Çizgi olarak oyuncunun sezon maç ortalaması alınır (buçukluya yuvarlanmış); bahis sitelerinin çizgisi elimizde yoktur. "
-    + "Geçmiş " + g.gun + " günde aynı kuralla seçilen üstlerin " + pay(g.ust) + ", altların " + pay(g.alt) + " kadarı tuttu.";
+  if (o) UA_GECMIS = o.ust_alt_gecmis || null;
+  const g = UA_GECMIS, pay = x => x[0] ? x[1] + " / " + x[0] + " (%" + fmt(100 * x[1] / x[0], 0) + ")" : "–";
+  const kural = UA_BAREM
+    ? "Bahis sitesinin" + (UA_BAREM.saglayici ? " (" + UA_BAREM.saglayici + ")" : "") + " bugünkü baremleriyle: modelin, sitenin oranlarının söylediği olasılıktan en çok ayrıldığı üst ve alt tarafları (güven en az %58). "
+      + "Baremler ve oranlar " + saat(UA_BAREM.zaman) + " itibarıyladır; site sonradan değiştirmiş olabilir."
+    : "Modelin, oyuncunun sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (güven en az %58). Bahis sitesinin bugünkü baremleri henüz alınmadı (akşam çalıştırmasında alınır); o zamana kadar çizgi olarak oyuncunun sezon maç ortalaması kullanılır (buçukluya yuvarlanmış).";
+  $("ua-not").textContent = kural + (g && g.ust[0] + g.alt[0]
+    ? " Geçmiş " + g.gun + " günde seçilen üstlerin " + pay(g.ust) + ", altların " + pay(g.alt) + " kadarı tuttu (2 Aralık'a kadarki günlerde barem sezon ortalamasıydı)." : "");
 }
 
 function renderToday(g) {
   oyunculariDoldur(g);
+  UA_BAREM = g.ua_barem || null; uaNot();
   const ua = $("ua-picks"); ua.replaceChildren();
   if (!(g.ust_alt || []).length) ua.append(el("div", "empty", "Bugün için yeterince emin olunan üst / alt seçimi yok."));
   /* Sıra: önce güven derecesi yüksek olanlar (geçmişteki tutma oranı), eşitlikte güven yüzdesi büyük olan */

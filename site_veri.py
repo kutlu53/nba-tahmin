@@ -7,8 +7,9 @@ betikler oraya doğrudan yazamaz). Dosyalar:
     gecmis_YYYY-AA-GG.json  -> gecmis/YYYY-AA-GG   o günün üst / alt seçimleri, gerçekleşen değerler ve hata özeti
     yazilacaklar.json       aktarılacak belgelerin listesi
 
-"Günün üst / alt seçimleri": modelin sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (aşağıdaki UA_ ayarları).
-Canlı bir günün geçmiş belgesinde, o gün sayfada gösterilen seçimlerin aynısı sonuçlarıyla yer alır (oynamayan oyuncu
+"Günün üst / alt seçimleri": bahis sitesinin o günkü baremleri çekilmişse (oyuncu_barem tablosu) modelin, sitenin
+oranlarının söylediği olasılıktan en çok ayrıldığı üst ve alt tarafları; baremler henüz yoksa modelin sezon ortalamasından
+en çok ayrıldığı taraflar (aşağıdaki UA_ ayarları). Canlı bir günün geçmiş belgesinde, o gün sayfada gösterilen seçimlerin aynısı sonuçlarıyla yer alır (oynamayan oyuncu
 "oynamadı" görünür).
 
 Çalıştırma:  .venv\\Scripts\\python.exe site_veri.py
@@ -27,7 +28,7 @@ KLASOR = config.KOK / "site_veri"
 OZET_ISTATISTIKLERI = ("sayi", "ribaund", "asist", "ucluk")       # hata özeti verilen istatistikler
 GECMIS_GUN = 40
 
-# Günün üst / alt seçimleri. Elimizde bahis çizgisi yoktur; çizgi olarak oyuncunun sezon maç ortalaması (buçuklu) alınır.
+# Günün üst / alt seçimleri. Bahis sitesinin baremi yoksa çizgi olarak oyuncunun sezon maç ortalaması (buçuklu) alınır.
 UA_ISTATISTIKLERI = {"sayi": 8.5, "ribaund": 3.5, "asist": 2.5, "ucluk": 1.5, "sayi+ribaund+asist": 15.5}   # istatistik: en küçük çizgi
 UA_MIN_DAKIKA, UA_MIN_GUVEN, UA_MIN_OLASILIK, UA_ADET = 20, 60, 0.58, 6          # taraf başına en çok UA_ADET seçim, oyuncu başına bir
 
@@ -44,6 +45,31 @@ def fark_sirasi_mi(tarih, tur):
     return tur != "canli" or tarih >= UA_FARK_BASLANGIC
 
 
+# Gerçek barem: bahis sitesinin o günkü oyuncu baremleri çekilmişse (akşam çalıştırması; yukle.oyuncu_baremlerini_yukle)
+# seçimler o baremlerle yapılır ve sıralama ölçütü modelin siteye göre farkıdır: modelin olasılığı − oranların söylediği
+# olasılık (site payı ayıklanmış). Baremler çekilene kadar (sabah) ve hiç çekilemeyen günde yukarıdaki kural geçerlidir.
+# Neden: site baremi modelin gösterdiği yöne çoktan kaydırmış oluyor; sezon ortalamasından barem ile seçilenler gerçek
+# baremle oynandığında başa baş kalıyordu. 3 Aralık 2026 denemesi (7 canlı gün, 25 Kasım – 2 Aralık; aynı veride seçilen
+# kural, yön gösterir): eski seçimlerin gerçek baremi olanları gerçek baremle 35/64 (%55); bu kuralla 54/82 (%66),
+# ortalama oran 1,89, başa baş için gereken %53. En yüksek olasılık sıralaması 59/83 verdi ama ortalama oran 1,66 ile
+# yine düşük oranlı favorilere (üçlük altları) kayıyordu. Besleme hangi oranın üst olduğunu yazmıyor; sıranın üst, alt
+# olduğu veriyle doğrulandı (oran_1 belirgin düşükken üst %54, oran_2 belirgin düşükken üst %41 gerçekleşti; 4853 barem).
+UA_BAREM_BASLANGIC = "2026-12-03"    # canlı günlerde bu tarihten başlayarak; önceki günler yayımlandıkları kuralla kalır
+
+
+def site_baremleri(conn, tarih, tur="canli"):
+    """O gün seçimlerde kullanılacak bahis sitesi baremleri: {(mac_id, oyuncu_id, istatistik): {'cizgi', 'ust', 'alt', 'zaman'}}
+
+    'ust' ve 'alt' o tarafın oranıdır. Gün gerçek barem kuralına girmiyorsa (geriye dönük gün, başlangıç tarihinden önceki
+    gün) ya da o günün baremi henüz çekilmemişse boş sözlük döner; o zaman seçimler sezon ortalamasından baremle yapılır.
+    """
+    if tur != "canli" or tarih < UA_BAREM_BASLANGIC:
+        return {}
+    return {(s["mac_id"], s["oyuncu_id"], s["istatistik"]): {"cizgi": float(s["cizgi"]), "ust": float(s["oran_1"]), "alt": float(s["oran_2"]), "zaman": s["cekim_zamani"]}
+            for s in conn.execute("""SELECT mac_id, oyuncu_id, istatistik, cizgi, oran_1, oran_2, cekim_zamani FROM oyuncu_barem
+                                     WHERE tarih = ? AND oyuncu_id IS NOT NULL AND oran_1 > 1 AND oran_2 > 1""", (tarih,))}
+
+
 def barem_olasiligi(sezon, tahmin, sapma, cizgi):
     """Baremin kendiliğinden verdiği üst olasılığı: model sezon ortalamasını aynen tahmin etseydi (varyans ortalamayla orantılı)."""
     return ust_alt.ust_olasiligi(float(sezon), sapma * math.sqrt(sezon / tahmin) if tahmin > 0 else sapma, cizgi)
@@ -56,11 +82,16 @@ def ua_bandi(olasilik):
     return max(i for i, alt in enumerate(UA_BANTLARI[:-1]) if olasilik >= alt)
 
 
-def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=True):
+def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=True, baremler=None):
     """Günün üst ve alt seçimleri: olasılığı eşiği geçen adaylar arasından, taraf başına en çok UA_ADET oyuncu.
 
     fark_sirasi=True ise adaylar modelin kattığı farka göre sıralanır ve farkı sıfırdan büyük olmayanlar alınmaz;
     False ise eski kural geçerlidir (en yüksek olasılık önce). Her kayıtta 'fark' (yüzde puanı) bulunur.
+
+    baremler (site_baremleri) boş değilse çizgi bahis sitesinin baremidir ve yalnızca baremi olan oyuncu / istatistik aday
+    olur; 'fark' modelin olasılığı ile oranların söylediği olasılığın farkıdır ve sıralama her zaman farka göredir. Bu
+    kayıtlarda ayrıca 'oran' (seçilen tarafın oranı) ve 'site' (oranların o tarafa verdiği olasılık, yüzde) bulunur.
+    Gerçekleşen değer bareme eşitse (tam sayı barem) bahis iade edilir: 'tuttu' None, 'itme' True olur ve sayılmaz.
 
     puanli=True ise her seçime sonuç eklenir: 'gercek' (gerçekleşen değer), 'tuttu' (1 / 0) ve 'bitti' (maçın sonucu
     işlendi mi). Oyuncu oynamadıysa 'gercek' ve 'tuttu' None kalır. yalniz_oynayanlar=True seçimi yalnızca gerçekleşen
@@ -80,25 +111,40 @@ def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=Tru
         if pd.isna(b["dakika"]) or b["dakika"] < UA_MIN_DAKIKA:
             continue
         for ist, en_kucuk in UA_ISTATISTIKLERI.items():
-            sezon = sum(so.loc[kimlik, p] for p in config.BIRLESIK.get(ist, (ist,)))
-            if pd.isna(sezon) or pd.isna(u.loc[kimlik, ist]) or g.loc[kimlik, ist] < UA_MIN_GUVEN:
+            if pd.isna(u.loc[kimlik, ist]) or g.loc[kimlik, ist] < UA_MIN_GUVEN:
                 continue
-            cizgi = math.floor(sezon) + 0.5
+            site = baremler.get((b["mac_id"], kimlik, ist)) if baremler else None
+            if baremler:
+                if site is None:
+                    continue
+                cizgi = site["cizgi"]
+            else:
+                sezon = sum(so.loc[kimlik, p] for p in config.BIRLESIK.get(ist, (ist,)))
+                if pd.isna(sezon):
+                    continue
+                cizgi = math.floor(sezon) + 0.5
             if cizgi < en_kucuk:
                 continue
             tahmin = float(t.loc[kimlik, ist])
             sapma = (float(u.loc[kimlik, ist]) - tahmin) / config.ARALIK_Z
             p = ust_alt.ust_olasiligi(tahmin, sapma, cizgi)
-            p0 = barem_olasiligi(sezon, tahmin, sapma, cizgi)
+            # p0: ölçüt olasılığı. Gerçek baremde oranların söylediği üst olasılığı, yoksa baremin kendiliğinden verdiği.
+            p0 = (1 / site["ust"]) / (1 / site["ust"] + 1 / site["alt"]) if site else barem_olasiligi(sezon, tahmin, sapma, cizgi)
             taraf, olasilik, fark = ("ust", p, p - p0) if p >= 0.5 else ("alt", 1 - p, p0 - p)
             kayit = {"oyuncu": b["isim"], "takim": b["takim"], "mac": b["mac"], "ist": ist, "cizgi": cizgi, "taraf": taraf,
                      "olasilik": round(100 * olasilik), "fark": round(100 * fark), "tahmin": round(tahmin, 1), "guven": round(float(g.loc[kimlik, ist]))}
+            if site:
+                kayit.update({"oran": round(site[taraf], 2), "site": round(100 * (p0 if taraf == "ust" else 1 - p0))})
             if puanli:
                 gercek = gr.loc[kimlik, ist]
                 oynadi = not pd.isna(gercek)
+                itme = oynadi and float(gercek) == cizgi
                 kayit.update({"gercek": int(gercek) if oynadi else None, "bitti": b["mac_id"] in biten_maclar,
-                              "tuttu": int((float(gercek) > cizgi) == (taraf == "ust")) if oynadi else None})
+                              "tuttu": int((float(gercek) > cizgi) == (taraf == "ust")) if oynadi and not itme else None})
+                if itme:
+                    kayit["itme"] = True
             adaylar.append((olasilik, kimlik, kayit, fark))
+    fark_sirasi = fark_sirasi or bool(baremler)
     olcut = 3 if fark_sirasi else 0          # sıralama ölçütü: fark ya da olasılık
     uygun = [a for a in adaylar if a[0] >= UA_MIN_OLASILIK and (a[3] > 0 or not fark_sirasi)]
     secilen = []
@@ -150,13 +196,19 @@ def gun_belgesi(conn, tarih):
         maclar.append({"mac_id": mac_id, "mac": mac, "baslama_utc": basla, "tur": "kesin" if (g["calistirma"] == "mac_oncesi").all() else "ön",
                        "oyuncular": oyuncular})
     maclar.sort(key=lambda m: (m["baslama_utc"] or "", m["mac_id"]))
-    return {"tarih": tarih, "guncelleme": veritabani.simdi_utc(), "oyuncu_sayisi": int(df["oyuncu_id"].nunique()),
-            "ust_alt": ust_alt_secimleri(df, fark_sirasi=fark_sirasi_mi(tarih, "canli")), "maclar": maclar}
+    baremler = site_baremleri(conn, tarih)
+    belge = {"tarih": tarih, "guncelleme": veritabani.simdi_utc(), "oyuncu_sayisi": int(df["oyuncu_id"].nunique()),
+             "ust_alt": ust_alt_secimleri(df, fark_sirasi=fark_sirasi_mi(tarih, "canli"), baremler=baremler), "maclar": maclar}
+    if baremler:         # sayfa açıklamayı buna göre yazar: seçimler bahis sitesinin baremiyle yapıldı; baremlerin alındığı an
+        belge["ua_barem"] = {"zaman": max(b["zaman"] for b in baremler.values()), "adet": len(baremler),
+                             "saglayici": conn.execute("SELECT MAX(saglayici) FROM oyuncu_barem WHERE tarih = ?", (tarih,)).fetchone()[0]}
+    return belge
 
 
 def gecmis_ust_alt(conn, tarih, tur):
     """O günün üst / alt seçimleri sonuçlarıyla. Canlı günde sayfada gösterilen seçimlerin aynısıdır (bütün tahminler arasından)."""
-    return ust_alt_secimleri(_tahminler(conn, tarih, tur), puanli=True, yalniz_oynayanlar=(tur != "canli"), fark_sirasi=fark_sirasi_mi(tarih, tur))
+    return ust_alt_secimleri(_tahminler(conn, tarih, tur), puanli=True, yalniz_oynayanlar=(tur != "canli"), fark_sirasi=fark_sirasi_mi(tarih, tur),
+                             baremler=site_baremleri(conn, tarih, tur))
 
 
 def gecmis_belgesi(conn, tarih, tur, ua=None):
