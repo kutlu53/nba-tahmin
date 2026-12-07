@@ -314,7 +314,8 @@ function uaNot(o) {
       + "Baremler ve oranlar " + saat(UA_BAREM.zaman) + " itibarıyladır; site sonradan değiştirmiş olabilir."
     : "Modelin, oyuncunun sezon ortalamasından en çok ayrıldığı üst ve alt tarafları (güven en az %58). Bahis sitesinin bugünkü baremleri henüz alınmadı (akşam çalıştırmasında alınır); o zamana kadar çizgi olarak oyuncunun sezon maç ortalaması kullanılır (buçukluya yuvarlanmış).";
   $("ua-not").textContent = kural + (g && g.ust[0] + g.alt[0]
-    ? " Geçmiş " + g.gun + " günde seçilen üstlerin " + pay(g.ust) + ", altların " + pay(g.alt) + " kadarı tuttu (2 Aralık'a kadarki günlerde barem sezon ortalamasıydı)." : "");
+    ? " Geçmiş " + g.gun + " günde seçilen üstlerin " + pay(g.ust) + ", altların " + pay(g.alt) + " kadarı tuttu (2 Aralık'a kadarki günlerde barem sezon ortalamasıydı)." : "")
+    + " 7 Aralık'tan beri üçlük seçimlere alınmıyor (model üçlükte bareme bilgi katmıyor); üçlük tahminleri Üst / Alt sekmesinde duruyor.";
 }
 
 function renderToday(g) {

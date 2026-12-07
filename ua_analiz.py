@@ -23,6 +23,9 @@ sayılar eski sıralamaya (en yüksek olasılık) aittir. Satırlardaki "barem k
 (site_veri.site_baremleri). O günlerin satırlarında "barem kendiliğinden" yerine oranların söylediği olasılık vardır ve
 fark, modelin siteye göre farkıdır. Aynı gün yapılan ölçümler (9 canlı gün, gerçek baremle karşılaştırma) site_veri.py
 içindeki açıklamada.
+
+7 Aralık 2026: o günden başlayarak canlı günlerde üçlük seçimlere aday değildir (site_veri.secim_istatistikleri; gerekçe
+ve ölçümler site_veri.py içinde). Burada da o günlerin adayları arasında üçlük yer almaz.
 """
 import math
 import sqlite3
@@ -58,7 +61,7 @@ def adaylar(df, tarih, tur, baremler=None):
         b = bilgi.loc[kimlik]
         if pd.isna(b["dakika"]) or b["dakika"] < sv.UA_MIN_DAKIKA:
             continue
-        for ist, en_kucuk in sv.UA_ISTATISTIKLERI.items():
+        for ist, en_kucuk in sv.secim_istatistikleri(tarih, tur).items():
             sezon = sum(so.loc[kimlik, p] for p in config.BIRLESIK.get(ist, (ist,)))
             if pd.isna(sezon) or pd.isna(u.loc[kimlik, ist]) or g.loc[kimlik, ist] < sv.UA_MIN_GUVEN:
                 continue

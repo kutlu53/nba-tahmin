@@ -135,6 +135,23 @@ class GercekBaremTesti(unittest.TestCase):
         iade = site_veri.ust_alt_secimleri(df, puanli=True, baremler={("M1", 1, "sayi"): barem(30.0, ust=2.40, alt=1.55)})
         self.assertEqual([(k["taraf"], k["gercek"], k["tuttu"], k.get("itme")) for k in iade], [("alt", 30, None, True)])   # 30 sayı, barem 30: sayılmaz
 
+    def test_ucluk_secimlere_alinmaz(self):
+        gun, once = site_veri.UA_UCLUKSUZ_BASLANGIC, "2026-12-06"
+        self.assertLess(once, gun)
+        self.assertIn("ucluk", site_veri.secim_istatistikleri(once, "canli"))                 # önceki gün yayımlandığı kuralla kalır
+        self.assertIn("ucluk", site_veri.secim_istatistikleri(gun, "geri_test"))              # geriye dönük günler de
+        yeni = site_veri.secim_istatistikleri(gun, "canli")
+        self.assertEqual(set(yeni), set(site_veri.UA_ISTATISTIKLERI) - {"ucluk"})
+        # Model üçlükte belirgin üst diyor (2,5'e karşı barem 1,5) ve sitede dengeli oran var: eski kuralda seçilir, yenisinde aday değildir.
+        baremler = {("M1", 1, "ucluk"): barem(1.5), ("M1", 1, "sayi"): barem(22.5, ust=1.80, alt=2.00)}
+        eski = site_veri.ust_alt_secimleri(ornek(), baremler={("M1", 1, "ucluk"): barem(1.5)})
+        self.assertEqual([(x["ist"], x["taraf"]) for x in eski], [("ucluk", "ust")])
+        self.assertEqual(site_veri.ust_alt_secimleri(ornek(), baremler={("M1", 1, "ucluk"): barem(1.5)}, istatistikler=yeni), [])
+        self.assertEqual([x["ist"] for x in site_veri.ust_alt_secimleri(ornek(), baremler=baremler, istatistikler=yeni)], ["sayi"])
+        # Barem henüz yokken (sabah) de üçlük aday olmaz.
+        self.assertEqual([x["ist"] for x in site_veri.ust_alt_secimleri(kolay_barem(), fark_sirasi=False)], ["ucluk"])
+        self.assertNotIn("ucluk", [x["ist"] for x in site_veri.ust_alt_secimleri(kolay_barem(), fark_sirasi=False, istatistikler=yeni)])
+
     def test_hangi_gunlerde_gercek_barem(self):
         import veritabani
         c = veritabani.baglan(":memory:")
