@@ -73,6 +73,20 @@ def secim_istatistikleri(tarih, tur):
     return UA_ISTATISTIKLERI
 
 
+# Sayfada gösterilen yüzde: gerçek baremli seçimlerde modelin ham olasılığı değil, oranların söylediği olasılıkla harmanı:
+# yüzde = site + UA_HARMAN_AGIRLIK × (model − site). Seçim ve sıralama değişmez; onlar yine modelin olasılığıyla yapılır.
+# Neden: gerçek baremli ilk 16 canlı günde (3–20 Aralık 2026) model seçimlerine ortalama %66,5 dedi, 91/164 (%55,5) tuttu;
+# site %49,6 diyordu. Ağırlık 25 Kasım – 6 Aralık adaylarından öğrenildi (0,32), 7–20 Aralık'ta sınandı: harman %55,1,
+# gerçekleşen %53,6, ham model %66,9. Yüzdeyi gerçeğe yaklaştırır, seçimlerin tutma oranını artırmaz.
+UA_HARMAN_AGIRLIK = 0.32
+UA_HARMAN_BASLANGIC = "2026-12-21"   # canlı günlerde bu tarihten başlayarak; önceki günler yayımlandıkları yüzdeyle kalır
+
+
+def harman_agirligi(tarih, tur):
+    """O günün gerçek baremli seçimlerinde kullanılacak harman ağırlığı; harman kuralına girmeyen günde None."""
+    return UA_HARMAN_AGIRLIK if tur == "canli" and tarih >= UA_HARMAN_BASLANGIC else None
+
+
 def site_baremleri(conn, tarih, tur="canli"):
     """O gün seçimlerde kullanılacak bahis sitesi baremleri: {(mac_id, oyuncu_id, istatistik): {'cizgi', 'ust', 'alt', 'zaman'}}
 
@@ -98,7 +112,7 @@ def ua_bandi(olasilik):
     return max(i for i, alt in enumerate(UA_BANTLARI[:-1]) if olasilik >= alt)
 
 
-def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=True, baremler=None, istatistikler=None):
+def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=True, baremler=None, istatistikler=None, harman=None):
     """Günün üst ve alt seçimleri: olasılığı eşiği geçen adaylar arasından, taraf başına en çok UA_ADET oyuncu.
 
     fark_sirasi=True ise adaylar modelin kattığı farka göre sıralanır ve farkı sıfırdan büyük olmayanlar alınmaz;
@@ -110,6 +124,9 @@ def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=Tru
     Gerçekleşen değer bareme eşitse (tam sayı barem) bahis iade edilir: 'tuttu' None, 'itme' True olur ve sayılmaz.
 
     istatistikler (secim_istatistikleri) aday olabilen istatistikleri verir; verilmezse UA_ISTATISTIKLERI'nin hepsi.
+
+    harman (harman_agirligi) verilirse gerçek baremli kayıtlara 'yuzde' eklenir: sayfada gösterilen, sitenin olasılığıyla
+    harmanlanmış yüzde. 'olasilik' modelin ham olasılığı olarak kalır.
 
     puanli=True ise her seçime sonuç eklenir: 'gercek' (gerçekleşen değer), 'tuttu' (1 / 0) ve 'bitti' (maçın sonucu
     işlendi mi). Oyuncu oynamadıysa 'gercek' ve 'tuttu' None kalır. yalniz_oynayanlar=True seçimi yalnızca gerçekleşen
@@ -153,6 +170,8 @@ def ust_alt_secimleri(df, puanli=False, yalniz_oynayanlar=False, fark_sirasi=Tru
                      "olasilik": round(100 * olasilik), "fark": round(100 * fark), "tahmin": round(tahmin, 1), "guven": round(float(g.loc[kimlik, ist]))}
             if site:
                 kayit.update({"oran": round(site[taraf], 2), "site": round(100 * (p0 if taraf == "ust" else 1 - p0))})
+                if harman is not None:
+                    kayit["yuzde"] = round(100 * (olasilik - (1 - harman) * fark))        # site + harman × (model − site)
             if puanli:
                 gercek = gr.loc[kimlik, ist]
                 oynadi = not pd.isna(gercek)
@@ -216,7 +235,8 @@ def gun_belgesi(conn, tarih):
     maclar.sort(key=lambda m: (m["baslama_utc"] or "", m["mac_id"]))
     baremler = site_baremleri(conn, tarih)
     belge = {"tarih": tarih, "guncelleme": veritabani.simdi_utc(), "oyuncu_sayisi": int(df["oyuncu_id"].nunique()),
-             "ust_alt": ust_alt_secimleri(df, fark_sirasi=fark_sirasi_mi(tarih, "canli"), baremler=baremler, istatistikler=secim_istatistikleri(tarih, "canli")),
+             "ust_alt": ust_alt_secimleri(df, fark_sirasi=fark_sirasi_mi(tarih, "canli"), baremler=baremler, istatistikler=secim_istatistikleri(tarih, "canli"),
+                                          harman=harman_agirligi(tarih, "canli")),
              "maclar": maclar}
     if baremler:         # sayfa açıklamayı buna göre yazar: seçimler bahis sitesinin baremiyle yapıldı; baremlerin alındığı an
         belge["ua_barem"] = {"zaman": max(b["zaman"] for b in baremler.values()), "adet": len(baremler),
@@ -227,7 +247,8 @@ def gun_belgesi(conn, tarih):
 def gecmis_ust_alt(conn, tarih, tur):
     """O günün üst / alt seçimleri sonuçlarıyla. Canlı günde sayfada gösterilen seçimlerin aynısıdır (bütün tahminler arasından)."""
     return ust_alt_secimleri(_tahminler(conn, tarih, tur), puanli=True, yalniz_oynayanlar=(tur != "canli"), fark_sirasi=fark_sirasi_mi(tarih, tur),
-                             baremler=site_baremleri(conn, tarih, tur), istatistikler=secim_istatistikleri(tarih, tur))
+                             baremler=site_baremleri(conn, tarih, tur), istatistikler=secim_istatistikleri(tarih, tur),
+                             harman=harman_agirligi(tarih, tur))
 
 
 def gecmis_belgesi(conn, tarih, tur, ua=None):
@@ -263,6 +284,7 @@ def hazirla(conn):
             gunler[s[0]] = tur
     ua_gecmis = {"ust": [0, 0], "alt": [0, 0], "gun": 0}          # taraf: [sonuçlanan seçim sayısı, tutan]
     ua_canli = {"ust": [0, 0], "alt": [0, 0], "gun": 0}           # aynısı, yalnızca maçtan önce yayımlanan (canlı) günler için
+    ua_site = {"ust": [0, 0], "alt": [0, 0], "gun": 0}            # aynısı, yalnızca bahis sitesinin baremiyle yapılan seçimler için
     ua_bant = {}                                                   # (taraf, güven bandı): [sonuçlanan seçim sayısı, tutan]
     for tarih in sorted(gunler)[-GECMIS_GUN:]:
         ua = gecmis_ust_alt(conn, tarih, gunler[tarih])
@@ -272,6 +294,11 @@ def hazirla(conn):
             for x in puanli:
                 sayac[x["taraf"]][0] += 1
                 sayac[x["taraf"]][1] += x["tuttu"]
+        siteli = [x for x in puanli if "oran" in x]
+        ua_site["gun"] += bool(siteli)
+        for x in siteli:
+            ua_site[x["taraf"]][0] += 1
+            ua_site[x["taraf"]][1] += x["tuttu"]
         for x in puanli:
             b = ua_bant.setdefault((x["taraf"], ua_bandi(x["olasilik"])), [0, 0])
             b[0] += 1
@@ -280,11 +307,13 @@ def hazirla(conn):
         if belge:
             yaz(f"gecmis_{tarih}.json", "gecmis", tarih, belge)
 
-    # Bugünün her üst / alt seçimine, geçmişte aynı tarafta ve aynı güven bandındaki seçimlerin tutma oranını ekle.
+    # Bugünün her üst / alt seçimine, geçmişte aynı tarafta ve aynı güven bandındaki seçimlerin tutma oranını ekle. Harmanlı
+    # yüzde gösterilen seçimlerde yalnızca gerçek baremli günlerin aynı tarafına bakılır: bantlar çoğunlukla sezon
+    # ortalamasından barem ile oynanan günlerden gelir ve gerçek bareme karşı fazla iyimserdir.
     gun = gun_belgesi(conn, bugun) if bugun else None
     if gun:
         for x in gun["ust_alt"]:
-            n, tutan = ua_bant.get((x["taraf"], ua_bandi(x["olasilik"])), (0, 0))
+            n, tutan = ua_site[x["taraf"]] if "yuzde" in x else ua_bant.get((x["taraf"], ua_bandi(x["olasilik"])), (0, 0))
             x["gecmis_n"], x["gecmis_oran"] = n, (round(100 * tutan / n) if n >= 15 else None)
         yaz(f"gun_{bugun}.json", "gunler", bugun, gun)
     ua_gecmis["bantlar"] = [{"taraf": t, "alt": UA_BANTLARI[b], "ust": UA_BANTLARI[b + 1] - 1, "secim": n, "tutan": k} for (t, b), (n, k) in sorted(ua_bant.items())]
@@ -301,6 +330,7 @@ def hazirla(conn):
         "gecmis": {"gun": len(gunler)},
         "ust_alt_gecmis": ua_gecmis,
         "ust_alt_canli": ua_canli,
+        "ust_alt_site": ua_site,
         "acik_etkenler": [ad for ad, a in config.ETKENLER.items() if a["acik"]]})
     (KLASOR / "yazilacaklar.json").write_text(json.dumps(yazilacak, ensure_ascii=False, indent=1), encoding="utf-8")
     return yazilacak

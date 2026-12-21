@@ -152,6 +152,26 @@ class GercekBaremTesti(unittest.TestCase):
         self.assertEqual([x["ist"] for x in site_veri.ust_alt_secimleri(kolay_barem(), fark_sirasi=False)], ["ucluk"])
         self.assertNotIn("ucluk", [x["ist"] for x in site_veri.ust_alt_secimleri(kolay_barem(), fark_sirasi=False, istatistikler=yeni)])
 
+    def test_harmanli_yuzde(self):
+        gun, once = site_veri.UA_HARMAN_BASLANGIC, "2026-12-20"
+        self.assertLess(once, gun)
+        self.assertIsNone(site_veri.harman_agirligi(once, "canli"))                           # önceki gün yayımlandığı yüzdeyle kalır
+        self.assertIsNone(site_veri.harman_agirligi(gun, "geri_test"))
+        w = site_veri.harman_agirligi(gun, "canli")
+        self.assertEqual(w, site_veri.UA_HARMAN_AGIRLIK)
+        # Bir üst, bir alt seçim: yüzde sitenin olasılığı ile modelinki arasında, siteye w oranında uzak. Seçimler aynı kalır.
+        baremler = {("M1", 1, "sayi"): barem(22.5, ust=1.80, alt=2.00), ("M2", 3, "sayi"): barem(16.5, ust=1.80, alt=2.00)}
+        ham = site_veri.ust_alt_secimleri(ornek(), baremler=baremler)
+        yeni = site_veri.ust_alt_secimleri(ornek(), baremler=baremler, harman=w)
+        self.assertEqual({x["taraf"] for x in yeni}, {"ust", "alt"})
+        self.assertEqual([{k: v for k, v in x.items() if k != "yuzde"} for x in yeni], ham)
+        self.assertTrue(all("yuzde" not in x for x in ham))
+        for x in yeni:
+            self.assertAlmostEqual(x["yuzde"], x["site"] + w * (x["olasilik"] - x["site"]), delta=1.01)      # alanlar yuvarlanmış
+            self.assertTrue(x["site"] <= x["yuzde"] < x["olasilik"])
+        # Barem henüz yokken (sabah) harman yapılmaz.
+        self.assertTrue(all("yuzde" not in x for x in site_veri.ust_alt_secimleri(ornek(), harman=w)))
+
     def test_hangi_gunlerde_gercek_barem(self):
         import veritabani
         c = veritabani.baglan(":memory:")
