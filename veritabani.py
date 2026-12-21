@@ -267,6 +267,25 @@ CREATE TABLE IF NOT EXISTS oyuncu_barem (       -- bahis sitesinin oyuncu bareml
     PRIMARY KEY (mac_id, espn_oyuncu_id, istatistik)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS oyuncu_barem_kapanis (       -- aynı baremlerin maça yakın son hali (mac_oncesi.py --yaklasan); her yaklaşan maç çalıştırmasında yenilenir.
+                                               -- Seçimlerde ve tahminlerde kullanılmaz: baremin seçimlerimizin yönüne kayıp kaymadığını ölçmek içindir
+    mac_id          TEXT NOT NULL REFERENCES maclar(mac_id),
+    espn_oyuncu_id  INTEGER NOT NULL,
+    istatistik      TEXT NOT NULL,
+    oyuncu_id       INTEGER REFERENCES oyuncular(oyuncu_id),
+    tarih           TEXT NOT NULL,
+    cizgi           REAL NOT NULL,
+    acilis_cizgi    REAL,
+    oran_1          REAL,
+    oran_2          REAL,
+    acilis_oran_1   REAL,
+    acilis_oran_2   REAL,
+    saglayici       TEXT,
+    guncelleme      TEXT,
+    cekim_zamani    TEXT NOT NULL,
+    PRIMARY KEY (mac_id, espn_oyuncu_id, istatistik)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS onsuz_etkisi (
     oyuncu_id      INTEGER NOT NULL REFERENCES oyuncular(oyuncu_id),
     arkadas_id     INTEGER NOT NULL REFERENCES oyuncular(oyuncu_id),   -- önemli takım arkadaşı
@@ -325,6 +344,7 @@ ANAHTARLAR = {
     "onsuz_etkisi": ("oyuncu_id", "arkadas_id", "istatistik"),
     "oranlar": ("mac_id", "tur"),
     "oyuncu_barem": ("mac_id", "espn_oyuncu_id", "istatistik"),
+    "oyuncu_barem_kapanis": ("mac_id", "espn_oyuncu_id", "istatistik"),
     "takip_mac": ("oyuncu_id", "mac_id"),
     "salonlar": ("sehir",),
     "hakemler": ("hakem_id",),

@@ -10,7 +10,8 @@ gibi kalır. Akşam çalıştırması ayrıca bahis sitesinin oyuncu baremlerini
 (oyuncu_barem tablosu); tahminlerde kullanılmaz, sayfadaki günün üst / alt seçimleri bu baremlerle yapılır (site_veri.py).
 
 --yaklasan kipi sık aralıklarla (örneğin 15 dakikada bir) çalıştırılmak içindir: yaklaşan maç yoksa
-hiçbir kaynağa gitmeden hemen çıkar; varsa kesin ilk beşleri ve son sakatlık durumunu yakalar.
+hiçbir kaynağa gitmeden hemen çıkar; varsa kesin ilk beşleri ve son sakatlık durumunu yakalar, baremlerin maça yakın son halini ölçüm için ayrıca kaydeder
+(oyuncu_barem_kapanis tablosu; seçimlerde kullanılmaz).
 Sabah tahmini on_tahmin sütununda saklandığı için ön ve kesin tahmin sonradan ayrı ayrı puanlanır.
 
 Çıkış kodu: 0 hepsi tamam (ya da yapılacak iş yok), 2 kritik olmayan adım(lar) başarısız, 1 kritik adım başarısız.
@@ -39,6 +40,8 @@ def aksam_adimlari(tarih, pencere_dk=None):
         adimlar.append(("onsuz_ve_hakem_tablolari", False, lambda c: gunluk._tablolari_yaz(c, tarih)))
     adimlar.append(("tahmin", True, lambda c: len(tahmin.gunu_tahmin_et(c, tarih, calistirma="mac_oncesi", yalniz_baslamamis=True, pencere_dk=pencere_dk))))
     adimlar.append(("site_veri", False, lambda c: len(site_veri.hazirla(c))))      # paylaşılan web sayfası için JSON dosyaları
+    if pencere_dk is not None:      # en sonda: tahminleri ve sayfayı geciktirmesin, alınamazsa onları etkilemesin
+        adimlar.append(("kapanis_baremleri", False, lambda c: yukle.kapanis_baremlerini_yukle(c, tarih, pencere_dk)))
     return adimlar
 
 

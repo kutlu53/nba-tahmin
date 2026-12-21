@@ -135,7 +135,7 @@ class YaklasanTesti(unittest.TestCase):
             basla(-5)                                                                # başlamış
             self.assertEqual(mac_oncesi.yaklasan_mac_sayisi(c, BUGUN, 40), 0)
             adlar = [ad for ad, _, _ in mac_oncesi.aksam_adimlari(BUGUN, pencere_dk=40)]
-            self.assertEqual(adlar, ["sakatlik", "resmi_sakatlik", "oranlar", "atamalar", "ilk_besler", "tahmin", "site_veri"])
+            self.assertEqual(adlar, ["sakatlik", "resmi_sakatlik", "oranlar", "atamalar", "ilk_besler", "tahmin", "site_veri", "kapanis_baremleri"])
         finally:
             c.close()
             logging.disable(logging.NOTSET)

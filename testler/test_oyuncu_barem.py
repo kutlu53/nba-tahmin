@@ -1,9 +1,11 @@
 """Bahis sitesinin oyuncu baremleri (ESPN propBets): ayrıştırma ve günde bir kez yazma. Ağa çıkmaz."""
 import logging
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import config
+import ua_analiz
 import yukle
 from kaynak import KaynakHatasi, espn
 from testler.test_tahmin import BUGUN, kur
@@ -107,6 +109,31 @@ class YuklemeTesti(unittest.TestCase):
         self.barem.return_value = (None, [], 0)
         self.assertEqual(yukle.oyuncu_baremlerini_yukle(self.c, BUGUN), (0, 0, 0))
         self.assertEqual(self.satirlar(), {})
+
+    def test_kapanis_ayri_tabloya_yalniz_yaklasan_mac(self):
+        yukle.oyuncu_baremlerini_yukle(self.c, BUGUN)
+        aksam = self.satirlar()
+        yeni = [kayit(9010, "Total Points", 20.5, 1.90), kayit(9010, "Total Points", 20.5, 1.90)]
+        self.barem.return_value = ("DraftKings",) + espn.barem_ayristir(yeni)
+        self.assertEqual(yukle.kapanis_baremlerini_yukle(self.c, BUGUN, 40), (0, 0, 0))        # maç 2099'da: pencerede değil
+        yakin = (datetime.now(timezone.utc) + timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.c.execute("UPDATE maclar SET baslama_utc = ? WHERE mac_id = 'bugun'", (yakin,))
+        self.c.commit()
+        for _ in range(2):                                                                    # her çalıştırmada yenilenir
+            self.assertEqual(yukle.kapanis_baremlerini_yukle(self.c, BUGUN, 40), (1, 1, 0))
+        self.assertEqual([s["cizgi"] for s in self.c.execute("SELECT cizgi FROM oyuncu_barem_kapanis")], [20.5])
+        self.assertEqual(self.satirlar(), aksam)                                              # seçimlerin kullandığı baremler değişmedi
+
+    def test_kayma_yonu(self):
+        yukle.oyuncu_baremlerini_yukle(self.c, BUGUN)                                         # sayı 18,5 (1,84 / 1,93); S+R+A 32,5 (1,80 / 1,94)
+        ortak = {"espn_oyuncu_id": 9010, "mac_id": "bugun", "oyuncu_id": 10, "tarih": BUGUN, "cekim_zamani": "x"}
+        import veritabani
+        veritabani.yaz(self.c, "oyuncu_barem_kapanis", [{**ortak, "istatistik": "sayi", "cizgi": 19.5, "oran_1": 1.9, "oran_2": 1.9},
+                                                        {**ortak, "istatistik": "sayi+ribaund+asist", "cizgi": 32.5, "oran_1": 2.0, "oran_2": 1.75}])
+        secim = lambda ist, cizgi, taraf: {"mac_id": "bugun", "kimlik": 10, "ist": ist, "cizgi": cizgi, "taraf": taraf}
+        x = ua_analiz.kayma(self.c, [secim("sayi", 18.5, "ust"), secim("sayi", 18.5, "alt"), secim("sayi+ribaund+asist", 32.5, "ust"),
+                                     secim("sayi+ribaund+asist", 32.5, "alt"), secim("ucluk", 1.5, "ust")])
+        self.assertEqual([a["yon"] for a in x], [1, -1, -1, 1])                                # son çekimi olmayan üçlük sayılmaz
 
     def test_alinamayan_mac_hata_olarak_bildirilir(self):
         self.barem.side_effect = KaynakHatasi("yanıt yok")

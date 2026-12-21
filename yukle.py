@@ -434,18 +434,23 @@ def oranlari_yukle(conn, tarih=None):
     return len(satirlar), mac_sayisi
 
 
-def oyuncu_baremlerini_yukle(conn, tarih=None, yeniden=False):
+def oyuncu_baremlerini_yukle(conn, tarih=None, yeniden=False, tablo="oyuncu_barem", pencere_dk=None):
     """Günün henüz başlamamış maçlarında bahis sitesinin oyuncu baremlerini (ESPN üzerinden) oyuncu_barem tablosuna yazar.
 
     Günde bir kez, akşam çalıştırmasında çekilir: baremi daha önce yazılmış maç yeniden çekilmez (yeniden=True ise çekilir).
     Tahminlerde kullanılmaz; sayfadaki günün üst / alt seçimleri bu baremlerle yapılır (site_veri.site_baremleri).
+
+    tablo ve pencere_dk maça yakın son çekim içindir (kapanis_baremlerini_yukle): yalnızca pencere_dk dakika içinde
+    başlayacak maçlar çekilir ve verilen tabloya yazılır.
     Döndürür: (baremi yazılan maç, yazılan satır, oyuncular tablosunda bulunamayan oyuncu sayısı)
     """
     tarih = tarih or veritabani.abd_bugun()
     simdi = veritabani.simdi_utc()
-    baslamamis = {s[0] for s in conn.execute("SELECT mac_id FROM maclar WHERE tarih = ? AND durum = 'oynanacak' AND baslama_utc > ?",
-                                             (tarih, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))}
-    var = {s[0] for s in conn.execute("SELECT DISTINCT mac_id FROM oyuncu_barem WHERE tarih = ?", (tarih,))}
+    an, bicim = datetime.now(timezone.utc), "%Y-%m-%dT%H:%M:%SZ"
+    son = (an + timedelta(minutes=pencere_dk)).strftime(bicim) if pencere_dk is not None else "9"
+    baslamamis = {s[0] for s in conn.execute("SELECT mac_id FROM maclar WHERE tarih = ? AND durum = 'oynanacak' AND baslama_utc > ? AND baslama_utc <= ?",
+                                             (tarih, an.strftime(bicim), son))}
+    var = {s[0] for s in conn.execute(f"SELECT DISTINCT mac_id FROM {tablo} WHERE tarih = ?", (tarih,))}
     if not (baslamamis if yeniden else baslamamis - var):
         log.info("Oyuncu baremleri (%s): çekilecek maç yok (başlamamış %d, daha önce yazılmış %d)", tarih, len(baslamamis), len(var))
         return 0, 0, 0                      # kaynağa hiç gidilmez
@@ -468,7 +473,7 @@ def oyuncu_baremlerini_yukle(conn, tarih=None, yeniden=False):
             continue
         bulunamayan |= {s["espn_oyuncu_id"] for s in satirlar if s["espn_oyuncu_id"] not in oyuncu}
         sabit = {"mac_id": mac_id, "tarih": tarih, "saglayici": saglayici, "cekim_zamani": simdi}
-        satir_sayisi += veritabani.goruntu_yaz(conn, "oyuncu_barem", {"mac_id": mac_id},
+        satir_sayisi += veritabani.goruntu_yaz(conn, tablo, {"mac_id": mac_id},
                                                 [{**s, **sabit, "oyuncu_id": oyuncu.get(s["espn_oyuncu_id"])} for s in satirlar])
         mac_sayisi += 1
     log.info("Oyuncu baremleri (%s): %d maçta %d barem yazıldı; başlamamış maç %d, daha önce yazılmış %d, eşlenemeyen oyuncu %d",
@@ -476,6 +481,15 @@ def oyuncu_baremlerini_yukle(conn, tarih=None, yeniden=False):
     if alinamayan:
         raise KaynakHatasi(f"Oyuncu baremleri: {len(alinamayan)} maç alınamadı ({', '.join(alinamayan)}); {mac_sayisi} maç yazıldı")
     return mac_sayisi, satir_sayisi, len(bulunamayan)
+
+
+def kapanis_baremlerini_yukle(conn, tarih, pencere_dk):
+    """pencere_dk dakika içinde başlayacak maçların oyuncu baremlerini oyuncu_barem_kapanis tablosuna yazar.
+
+    Her yaklaşan maç çalıştırmasında yenilenir; maç başlamadan önceki son hali kalır. Akşam çekilen oyuncu_barem'e
+    dokunmaz, seçimlerde kullanılmaz: aradaki kayma modelin bareme bilgi katıp katmadığını gösterir (ua_analiz.py, bölüm 6).
+    """
+    return oyuncu_baremlerini_yukle(conn, tarih, yeniden=True, tablo="oyuncu_barem_kapanis", pencere_dk=pencere_dk)
 
 
 def gecmis_oranlari_yukle(conn):

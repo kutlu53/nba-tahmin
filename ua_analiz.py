@@ -235,6 +235,52 @@ def rapor(conn, yaz=print):
                 f"az oynayan %{100 * siniflar.count('az oynadı') / len(x):.0f}, çok oynayan %{100 * siniflar.count('çok oynadı') / len(x):.0f}")
 
 
+def kayma(conn, secilenler):
+    """Seçimlerin baremi, seçim anından (akşam çekimi) maça yakın son çekime kadar hangi yöne kaydı?
+
+    Döndürür: seçim başına {'yon': 1 lehimize, -1 aleyhimize, 0 aynı, 'olasilik_farki'}. Barem değiştiyse yön baremdendir:
+    üst seçiminde baremin yükselmesi lehimizedir (daha düşük baremle seçmişizdir). Barem aynıysa yön, oranların o tarafa
+    verdiği olasılığın değişiminden gelir (1 puandan küçük değişim "aynı" sayılır); 'olasilik_farki' yalnızca o zaman doludur.
+    """
+    def oku(tablo):
+        return {(s["mac_id"], s["oyuncu_id"], s["istatistik"]): s for s in conn.execute(
+            f"SELECT mac_id, oyuncu_id, istatistik, cizgi, oran_1, oran_2 FROM {tablo} WHERE oyuncu_id IS NOT NULL AND oran_1 > 1 AND oran_2 > 1")}
+    aksam, son = oku("oyuncu_barem"), oku("oyuncu_barem_kapanis")
+    ust_payi = lambda s: (1 / s["oran_1"]) / (1 / s["oran_1"] + 1 / s["oran_2"])
+    cikti = []
+    for a in secilenler:
+        anahtar = (a["mac_id"], a["kimlik"], a["ist"])
+        if anahtar not in aksam or anahtar not in son or aksam[anahtar]["cizgi"] != a["cizgi"]:
+            continue
+        isaret, fark = (1 if a["taraf"] == "ust" else -1), None
+        degisim = son[anahtar]["cizgi"] - aksam[anahtar]["cizgi"]
+        if not degisim:
+            fark = isaret * (ust_payi(son[anahtar]) - ust_payi(aksam[anahtar]))
+            yon = 0 if abs(fark) < 0.01 else 1 if fark > 0 else -1
+        else:
+            yon = 1 if isaret * degisim > 0 else -1
+        cikti.append({**a, "yon": yon, "olasilik_farki": fark})
+    return cikti
+
+
+def kayma_raporu(conn, secilenler, yaz=print):
+    yaz("\n6) BAREM KAYMASI — seçim anından (akşam) maça yakın son çekime; lehimize kayma, modelin bareme bilgi kattığını düşündürür")
+    try:
+        x = kayma(conn, secilenler)
+    except sqlite3.OperationalError:        # tablo henüz kurulmamış (eski veritabanı)
+        x = []
+    if not x:
+        yaz("  Henüz karşılaştırılacak son çekim yok.")
+        return
+    for ad, f in (("hepsi", lambda a: True), ("üst", lambda a: a["taraf"] == "ust"), ("alt", lambda a: a["taraf"] == "alt")):
+        y = [a for a in x if f(a)]
+        leh, aleyh = sum(a["yon"] > 0 for a in y), sum(a["yon"] < 0 for a in y)
+        if y:
+            alt, ust = wilson(leh, leh + aleyh) if leh + aleyh else (0, 1)
+            yaz(f"  {ad:<6} {len(y):>4} seçim: lehimize {leh}, aleyhimize {aleyh}, aynı {len(y) - leh - aleyh}"
+                + (f"; kayanlarda lehimize %{100 * leh / (leh + aleyh):.0f} (%95 aralık {100 * alt:.0f}–{100 * ust:.0f})" if leh + aleyh else ""))
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -242,6 +288,8 @@ def main():
     conn.row_factory = sqlite3.Row
     try:
         rapor(conn)
+        _, gunler = veriyi_topla(conn)
+        kayma_raporu(conn, [a for g in gunler.values() for a in sec(g)])
     finally:
         conn.close()
     return 0
