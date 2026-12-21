@@ -76,7 +76,7 @@ EKSIK_ARKADAS_PENCERE = DAKIKA_PENCERE  # boşalan dakika, beklenen dakikayla ay
 #   "temel":  36 dk başına temel oranın yeniden tahmini; genel sınıra girmez.
 #   "dakika": beklenen dakikanın düzeltmesi; genel sınıra girmez.
 # 23 Kasım 2026 etken katkı testi (katki_testi.py; raporlar/etken_katki_testi.txt): hatayı düşürdüğü kanıtlanmayan
-# etkenler kapatıldı. Açık kalanlar: sut_duzeltme, firsat, tempo, donus, yorgunluk. Test, veri biriktikçe yeniden
+# etkenler kapatıldı. Açık kalanlar: sut_duzeltme, firsat, tempo, donus, yorgunluk (sonradan ilk_bes ve takim_dakikasi eklendi). Test, veri biriktikçe yeniden
 # çalıştırılmalı; kapalı etkenlerin kodu ve verisi yerinde durur.
 ETKENLER = {
     # E11: kutu skorundan eksik bilgisiyle bile istatistik hatasını düşürmedi (sayı +0,001 ± 0,003).
@@ -85,6 +85,8 @@ ETKENLER = {
     "fark_riski":    {"acik": False, "alt": 0.90, "ust": 1.10, "tur": "dakika"}, # farklı maç olasılığına göre dakika
     "donus":         {"acik": True, "alt": 0.70, "ust": 1.00, "tur": "dakika"},  # uzun aradan dönüşte dakika kısıtı
     "ilk_bes":       {"acik": True, "alt": 0.75, "ust": 1.40, "tur": "dakika"},  # bu geceki ilk beş: rolü değişen oyuncunun dakikası
+    # 21 Aralık 2026'da açıldı: sayı hatasını üç ayrı dönemde düşürdü (ölçüm etkenler/takim_dakikasi.py içinde).
+    "takim_dakikasi": {"acik": True, "alt": 0.85, "ust": 1.20, "tur": "dakika"}, # eksik çoksa kalanların dakikası artar, kadro tamsa azalır
     "sut_duzeltme":  {"acik": True, "alt": 0.40, "ust": 2.50, "tur": "temel"},   # şut yüzdelerinin ön yüzdeye çekilmesi (sayı ve üçlük)
     "firsat":        {"acik": True, "alt": 0.50, "ust": 2.00, "tur": "temel"},   # takip verisinden asist ve ribaund
     "tempo":         {"acik": True, "alt": 0.94, "ust": 1.06},  # maçın beklenen pozisyon sayısı
@@ -123,6 +125,12 @@ DONUS_MIN_KACIRILAN = 3            # üst üste bu kadar maç kaçıran oyuncu "
 DONUS_MAC = 2                      # kısıt, dönüşten sonraki ilk 2 maçta uygulanır
 DONUS_KAYBI_BASLANGIC = 0.15       # dakika kaybı; kendi verimizden yeniden hesaplanır
 DONUS_K = 30                       # dönüş maçı; az örneklemde başlangıç değerine çekilir
+
+# --- Takım dakikasını denkleştirme (etkenler/takim_dakikasi.py) ---
+TAKIM_DAKIKA_REFERANS = 252.0      # olağan toplam: canlı günlerde (23 Kasım – 6 Aralık 2026) oynayabilecek rotasyonun beklenen dakikaları toplamı
+TAKIM_DAKIKA_REFERANS_KUTU = 235.0 # aynısı, eksikler kutu skorundan alınınca (oynatılmayan yedekler de eksik sayılır); yalnızca katkı testinde
+TAKIM_DAKIKA_GUC = 0.25            # açığın ne kadarı kalanlara yansır (üs); 0: hiç
+TAKIM_DAKIKA_EN_AZ = 120.0         # toplam bunun altındaysa rotasyon bilgisi eksik sayılır, etken devre dışı
 
 # --- Kullanım ve "onsuz" (PLAN_EK etken 3) ---
 KULLANIM_ONEMLI_ORAN = 20.0        # önemli takım arkadaşı: kullanım oranı en az %20 ...

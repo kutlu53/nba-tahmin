@@ -11,8 +11,8 @@ Yöntem:
   (rapor bunu kayıtlı geri test sonucuyla karşılaştırarak doğrular).
 - Güven aralığı: farkların gün bazında kümelenmiş standart hatası × 1,96 (aynı günün tahminleri bağımsız değildir).
 
-Sakatlık listesine bağlı etkenler (kullanim, eksik_dakika, eksik_arkadas): geçmiş günlerin sakatlık
-listesi elimizde yoktur. Bu etkenler için o gün kimin oynamadığı kutu skorundan alınır; yani
+Sakatlık listesine bağlı etkenler (kullanim, eksik_dakika, eksik_arkadas, takim_dakikasi): geçmiş günlerin sakatlık
+listesi (23 Kasım 2026 öncesi) elimizde yoktur. Bu etkenler için o gün kimin oynamadığı kutu skorundan alınır; yani
 sakatlık listesinin kusursuz bilindiği varsayılır. Bu bir üst sınırdır ve raporda ayrı gösterilir.
 
 Çalıştırma:  .venv\\Scripts\\python.exe katki_testi.py        (yaklaşık 5 dakika; veri tabanına yazmaz)
@@ -34,10 +34,19 @@ import veritabani
 log = logging.getLogger("katki_testi")
 
 ISTATISTIKLER = list(config.ISTATISTIKLER)
-SAKATLIGA_BAGLI = ("kullanim", "eksik_dakika", "eksik_arkadas")
+SAKATLIGA_BAGLI = ("kullanim", "eksik_dakika", "eksik_arkadas", "takim_dakikasi")
 
 
 def carpanlari_topla(conn, ayarlar, vekil_eksik=False, kanca=None):
+    """_carpanlari_topla; eksikler kutu skorundan alınıyorsa takim_dakikasi etkeninin olağan toplamı da ona göre seçilir."""
+    eski = degisken_ayarla({"TAKIM_DAKIKA_REFERANS": config.TAKIM_DAKIKA_REFERANS_KUTU} if vekil_eksik else {})
+    try:
+        return _carpanlari_topla(conn, ayarlar, vekil_eksik, kanca)
+    finally:
+        degisken_ayarla(eski)
+
+
+def _carpanlari_topla(conn, ayarlar, vekil_eksik, kanca):
     """Geriye dönük denemeyi bellekte çalıştırır; her puanlanabilir tahmin için temel değer ve etken çarpanlarını döndürür.
 
     kanca(baglam, maclar): her gün için bağlam kurulduktan sonra çağrılır (deneysel bilgi eklemek için).
@@ -161,7 +170,10 @@ def rapor(conn):
     kayitli = kayitli[kayitli["gerceklesen"].notna() & kayitli["istatistik"].isin(ISTATISTIKLER)]
     bagimsiz = [e for e in acik if e not in SAKATLIGA_BAGLI]
     yeniden = hata(df, bagimsiz).groupby(df["istatistik"]).mean()
-    kayit = kayitli["hata"].abs().groupby(kayitli["istatistik"]).mean()
+    # Kayıtlı denemede sakatlığa bağlı açık etken (takim_dakikasi) 23 Kasım 2026'dan sonraki günlerde uygulanmıştır; karşılaştırma için geri alınır.
+    bagli = geri_test.etken_carpanlari(conn)[0].reindex(kayitli["tahmin_id"])
+    bagli = bagli[[e for e in acik if e in SAKATLIGA_BAGLI and e in bagli.columns]].fillna(1.0).prod(axis=1).to_numpy()
+    kayit = (kayitli["tahmin"] / bagli - kayitli["gerceklesen"]).abs().groupby(kayitli["istatistik"]).mean()
     s.append(f"Doğrulama: yeniden birleştirilen hata ile kayıtlı geriye dönük deneme arasındaki en büyük fark {float((yeniden - kayit).abs().max()):.1e} "
              f"(sıfıra yakınsa 'etkeni kapatıp yeniden çalıştırmak' ile bu hesap aynı sonucu veriyor demektir).")
 
